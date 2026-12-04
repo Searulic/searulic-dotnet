@@ -5,10 +5,18 @@ updates:
     schedule:
       interval: "daily"
 
+  # Only offer LTS releases of the SDK, which are the even majors.
   - package-ecosystem: "dotnet-sdk"
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "dotnet-sdk"
+        versions:
+          - ">= 11, < 12"
+          - ">= 13, < 14"
+          - ">= 15, < 16"
+          - ">= 17, < 18"
 
   - package-ecosystem: "github-actions"
     directory: "/"
