@@ -1,0 +1,151 @@
+name: Publish
+
+# Pushing a tag such as Searulic.Foo-v1.2.3 releases that one package.
+on:
+  push:
+    tags:
+      - 'Searulic.*-v[0-9]+.[0-9]+.[0-9]+'
+      - 'Searulic.*-v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+# Never cancel a release part way through.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ github.ref_name }}
+    runs-on: windows-latest
+    outputs:
+      project: ${{ steps.tag.outputs.project }}
+      version: ${{ steps.tag.outputs.version }}
+      previous-tag: ${{ steps.tag.outputs.previous-tag }}
+    steps:
+      # MinVer needs the full history and tags to work out each version.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+          cache: ${{ hashFiles('**/packages.lock.json') != '' }}
+          cache-dependency-path: '**/packages.lock.json'
+
+      # Only release a package that exists, from a commit already on main.
+      - name: Read ${{ github.ref_name }}
+        id: tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = [System.Management.Automation.ActionPreference]::Stop; Set-StrictMode -Version 3
+          if ($env:GITHUB_REF_NAME -notmatch '^(?<project>Searulic(\.[A-Za-z0-9]+)+)-v(?<version>\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$')
+          {
+              throw "The tag $env:GITHUB_REF_NAME doesn't look like Searulic.Name-v1.2.3."
+          }
+          $project = $Matches.project
+          $version = $Matches.version
+          if (!(Test-Path -LiteralPath "src/$project/$project.csproj"))
+          {
+              throw "The tag $env:GITHUB_REF_NAME names no project at src/$project/$project.csproj."
+          }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0)
+          {
+              throw "The tag $env:GITHUB_REF_NAME points at a commit that isn't on main."
+          }
+          [string[]]$tags = git tag --list "$project-v*" --sort=v:refname
+          $index = [System.Array]::IndexOf($tags, $env:GITHUB_REF_NAME)
+          $previous = if ($index -gt 0) { $tags[$index - 1] } else { '' }
+          "project=$project", "version=$version", "previous-tag=$previous" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
+
+      - name: Build
+        run: dotnet build Searulic.slnx --configuration Release
+
+      # dotnet test fails on a solution with no test projects.
+      - name: Test
+        if: hashFiles('tests/**/*.csproj') != ''
+        run: dotnet test --solution Searulic.slnx --configuration Release --no-build
+
+      # Packing fails if the package depends on an unreleased sibling.
+      - name: Pack ${{ steps.tag.outputs.project }}
+        shell: pwsh
+        env:
+          PROJECT: ${{ steps.tag.outputs.project }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          $ErrorActionPreference = [System.Management.Automation.ActionPreference]::Stop; $PSNativeCommandUseErrorActionPreference = $true; Set-StrictMode -Version 3
+          dotnet pack "src/$env:PROJECT/$env:PROJECT.csproj" --configuration Release --no-build --output artifacts/packages
+          if (!(Test-Path -LiteralPath "artifacts/packages/$env:PROJECT.$env:VERSION.nupkg"))
+          {
+              throw "MinVer didn't give $env:PROJECT the version $env:VERSION from its tag."
+          }
+
+      - name: Upload ${{ steps.tag.outputs.project }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Package
+          path: artifacts/packages/**
+          if-no-files-found: error
+          retention-days: 14
+
+  # The nuget environment is where to add reviewers who must approve each release.
+  publish:
+    name: Publish ${{ github.ref_name }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download ${{ needs.build.outputs.project }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Package
+          path: artifacts/packages
+
+      # Trusted publishing swaps this run's identity for a short-lived key.
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      # The symbol package beside it is pushed along with it.
+      - name: Push ${{ github.ref_name }} to nuget.org
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PROJECT: ${{ needs.build.outputs.project }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          $ErrorActionPreference = [System.Management.Automation.ActionPreference]::Stop; $PSNativeCommandUseErrorActionPreference = $true; Set-StrictMode -Version 3
+          dotnet nuget push "artifacts/packages/$env:PROJECT.$env:VERSION.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      # Release notes start from this package's previous tag.
+      - name: Create the ${{ github.ref_name }} release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PREVIOUS_TAG: ${{ needs.build.outputs.previous-tag }}
+        run: |
+          $ErrorActionPreference = [System.Management.Automation.ActionPreference]::Stop; $PSNativeCommandUseErrorActionPreference = $true; Set-StrictMode -Version 3
+          [string[]]$arguments = @($env:GITHUB_REF_NAME) + (Get-ChildItem -LiteralPath artifacts/packages -File).FullName
+          $arguments += @('--repo', $env:GITHUB_REPOSITORY, '--verify-tag', '--generate-notes', "--prerelease=$($env:VERSION.Contains('-'))")
+          if ($env:PREVIOUS_TAG)
+          {
+              $arguments += @('--notes-start-tag', $env:PREVIOUS_TAG)
+          }
+          gh release create @arguments

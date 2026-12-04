@@ -19,9 +19,11 @@ jobs:
     name: Build, test and pack
     runs-on: windows-latest
     steps:
+      # MinVer needs the full history and tags to work out each version.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       # Build with the oldest SDK global.json allows, to prove it still works.

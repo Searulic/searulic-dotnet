@@ -54,6 +54,11 @@
     <IsPackable Condition="$(_SearulicProjectDirectory.StartsWith('$(_SearulicSourceDirectory)'))">true</IsPackable>
   </PropertyGroup>
 
+  <!-- Each package releases from its own tags, such as Searulic.Foo-v1.2.3. -->
+  <PropertyGroup>
+    <MinVerTagPrefix>$(MSBuildProjectName)-v</MinVerTagPrefix>
+  </PropertyGroup>
+
   <!-- Symbols and sources go to nuget.org for debugging into a package. -->
   <PropertyGroup>
     <IncludeSymbols>true</IncludeSymbols>

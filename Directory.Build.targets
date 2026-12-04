@@ -1,5 +1,10 @@
 ﻿<Project>
 
+  <!-- MinVer sets each package's version from its latest release tag. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReference Include="MinVer" PrivateAssets="all" />
+  </ItemGroup>
+
   <!-- nuget.org shows the README that sits beside each package's project. -->
   <PropertyGroup Condition="'$(IsPackable)' == 'true'">
     <PackageReadmeFile>README.md</PackageReadmeFile>
