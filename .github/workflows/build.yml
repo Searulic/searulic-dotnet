@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its running build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and pack
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build with the oldest SDK global.json allows, to prove it still works.
+      # Caching needs lock files, which only exist once a project does.
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+          cache: ${{ hashFiles('**/packages.lock.json') != '' }}
+          cache-dependency-path: '**/packages.lock.json'
+
+      - name: Verify formatting
+        run: dotnet format Searulic.slnx --verify-no-changes --verbosity minimal
+
+      - name: Build
+        run: dotnet build Searulic.slnx --configuration Release
+
+      # dotnet test fails on a solution with no test projects.
+      - name: Test
+        id: test
+        if: hashFiles('tests/**/*.csproj') != ''
+        run: dotnet test --solution Searulic.slnx --configuration Release --no-build --results-directory artifacts/test-results
+
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: TestResults
+          path: artifacts/test-results/**
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Pack
+        run: dotnet pack Searulic.slnx --configuration Release --no-build --output artifacts/packages
+
+      - name: Upload packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Packages
+          path: artifacts/packages/**
+          if-no-files-found: ignore
+          retention-days: 14
