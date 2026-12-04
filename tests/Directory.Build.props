@@ -1,0 +1,39 @@
+﻿<Project>
+
+  <!-- Pull in the repository's own props, which this file would otherwise hide. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <!-- Run every test on modern .NET and on .NET Framework. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <TargetFramework />
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)test.runsettings</RunSettingsFilePath>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <!-- Test names use underscores and need no documentation comments. -->
+    <NoWarn>$(NoWarn);CA1707;CS1591</NoWarn>
+    <!-- Name each report after its project so parallel runs don't collide. -->
+    <TestingPlatformCommandLineArguments>--report-xunit-trx --report-xunit-trx-filename $(MSBuildProjectName).$(TargetFramework).trx --report-xunit-html --report-xunit-html-filename $(MSBuildProjectName).$(TargetFramework).html</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+
+  <!-- The coverage collector can't measure .NET Framework from inside the test run. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --coverage --coverage-output-format cobertura --coverage-output $(MSBuildProjectName).$(TargetFramework).cobertura.xml</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+</Project>
