@@ -1,0 +1,19 @@
+﻿<Project>
+
+  <!-- nuget.org shows the README that sits beside each package's project. -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <!-- Every package carries the licence text and its own README. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Update="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- Fail early and clearly when a package has no README. -->
+  <Target Name="SearulicPackageReadme" BeforeTargets="GenerateNuspec" Condition="'$(IsPackable)' == 'true' And !Exists('$(MSBuildProjectDirectory)\README.md')">
+    <Error Code="PackageReadme" File="$(MSBuildProjectFullPath)" Text="$(MSBuildProjectName) needs a README.md beside its project file before it can be packed." />
+  </Target>
+
+</Project>
